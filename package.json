@@ -1,0 +1,14 @@
+{
+  "name": "notice-nest",
+  "version": "1.0.0",
+  "scripts": {
+    "start": "node -e \"const http=require('http'),esbuild=require('esbuild');http.createServer(async(q,s)=>{if(q.url==='/app.js'){const r=await esbuild.build({entryPoints:['frontend/main.jsx'],bundle:true,write:false,format:'esm',jsx:'automatic'});s.writeHead(200,{'Content-Type':'application/javascript'});return s.end(r.outputFiles[0].text);}s.writeHead(200,{'Content-Type':'text/html'});s.end('<!doctype html><html><body><div id=root></div><script type=module src=/app.js></script></body></html>');}).listen(3000,()=>console.log('http://localhost:3000'))\""
+  },
+  "dependencies": {
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}
