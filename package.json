@@ -1,10 +1,24 @@
 {
   "name": "notice-nest",
   "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.0.0"
+  },
   "scripts": {
-    "start": "node -e \"const http=require('http'),esbuild=require('esbuild');http.createServer(async(q,s)=>{if(q.url==='/app.js'){const r=await esbuild.build({entryPoints:['frontend/main.jsx'],bundle:true,write:false,format:'esm',jsx:'automatic'});s.writeHead(200,{'Content-Type':'application/javascript'});return s.end(r.outputFiles[0].text);}s.writeHead(200,{'Content-Type':'text/html'});s.end('<!doctype html><html><body><div id=root></div><script type=module src=/app.js></script></body></html>');}).listen(3000,()=>console.log('http://localhost:3000'))\""
+    "build": "node scripts/build.mjs",
+    "prestart": "npm run build",
+    "start": "node --env-file-if-exists=.env server/index.js",
+    "setup:admin": "node --env-file-if-exists=.env server/setup.js",
+    "recover:admin": "node --env-file-if-exists=.env server/setup.js --recover"
   },
   "dependencies": {
+    "@node-rs/argon2": "^2.2.2",
+    "express": "^5.3.0",
+    "helmet": "^8.3.0",
+    "multer": "^2.5.0",
+    "nodemailer": "^10.2.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
