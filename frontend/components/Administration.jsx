@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Modal, CloseButton, Form } from "./ui.jsx";
 
+// Admin management modal: create/edit departments, assign department heads, and approve/manage teachers
 export default function Administration({
   departments,
   users,
@@ -22,6 +23,7 @@ export default function Administration({
       </option>
     ));
 
+  // Sort teachers so PENDING registrations appear first, then APPROVED, then others
   const teachers = users
     .filter((u) => u.role === "TEACHER")
     .sort((a, b) => {

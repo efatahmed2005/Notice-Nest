@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { api, setCsrfToken } from "./api.js";
 import { AppStyles } from "./styles.jsx";
 import Auth, { AccountState } from "./components/Auth.jsx";
 import Workspace from "./components/Workspace.jsx";
@@ -11,72 +12,19 @@ import {
   DocumentPreview,
 } from "./components/Notices.jsx";
 
-const INITIAL_DEPARTMENTS = [
-  {
-    id: "dept-cse",
-    code: "CSE",
-    name: "Computer Science & Engineering",
-    active: true,
-    headUserId: null,
-  },
-  {
-    id: "dept-eee",
-    code: "EEE",
-    name: "Electrical & Electronic Engineering",
-    active: true,
-    headUserId: null,
-  },
-  {
-    id: "dept-bba",
-    code: "BBA",
-    name: "Business Administration",
-    active: true,
-    headUserId: null,
-  },
-];
-
-const INITIAL_USERS = [
-  {
-    id: "user-admin-1",
-    name: "University Administrator",
-    email: "admin@nwu.ac.bd",
-    role: "ADMIN",
-    status: "APPROVED",
-    departmentIds: ["dept-cse", "dept-eee", "dept-bba"],
-    requestedDepartmentIds: [],
-    institutionalInfo: "Office of the Registrar",
-  },
-  {
-    id: "user-teacher-1",
-    name: "Dr. Farhana Rahman",
-    email: "farhana.rahman@nwu.ac.bd",
-    teacherId: "TCH-2021-014",
-    role: "TEACHER",
-    status: "APPROVED",
-    departmentIds: ["dept-cse"],
-    requestedDepartmentIds: ["dept-cse"],
-    institutionalInfo: "Associate Professor, Dept. of CSE",
-  },
-  {
-    id: "user-student-1",
-    name: "Nadia Islam",
-    email: "20242024010@nwu.ac.bd",
-    studentId: "20242024010",
-    role: "STUDENT",
-    status: "APPROVED",
-    departmentIds: ["dept-cse"],
-    requestedDepartmentIds: [],
-  },
-];
-
 export default function App() {
-  const [departments, setDepartments] = useState(INITIAL_DEPARTMENTS);
-  const [users, setUsers] = useState(INITIAL_USERS);
+  const [publicDepartments, setPublicDepartments] = useState([]);
+  const [adminDepartments, setAdminDepartments] = useState([]);
+  const [adminUsers, setAdminUsers] = useState([]);
+  const [audiences, setAudiences] = useState([]);
   const [notices, setNotices] = useState([]);
-  const [currentUserId, setCurrentUserId] = useState("user-admin-1");
+  const [user, setUser] = useState(null);
+  const [googleOAuth, setGoogleOAuth] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [view, setView] = useState("home");
   const [authMessage, setAuthMessage] = useState("");
   const [authPanel, setAuthPanel] = useState("student");
+  const [resetToken, setResetToken] = useState("");
   const [toast, setToast] = useState("");
   const [accountOpen, setAccountOpen] = useState(false);
   const [manageOpen, setManageOpen] = useState(false);
@@ -84,6 +32,7 @@ export default function App() {
   const [selectedId, setSelectedId] = useState(null);
   const [documentOpen, setDocumentOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+
   const [theme, setTheme] = useState(() => {
     try {
       return localStorage.getItem("noticenest_theme") === "dark"
@@ -107,87 +56,115 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [toast]);
 
-  const hydrateUser = (raw) => {
-    if (!raw) return null;
-    const userDepartments =
-      raw.role === "ADMIN"
-        ? departments
-        : departments.filter((d) => raw.departmentIds.includes(d.id));
-    const headDepartmentIds = departments
-      .filter((d) => d.headUserId === raw.id)
-      .map((d) => d.id);
-    return {
-      ...raw,
-      departments: userDepartments,
-      headDepartmentIds,
+  const loadWorkspaceData = useCallback(async (activeUser) => {
+    if (!activeUser || activeUser.status !== "APPROVED" || activeUser.mustChangePassword) {
+      setNotices([]);
+      setAudiences([]);
+      return;
+    }
+    const [noticeList, audienceList] = await Promise.all([
+      api("/api/notices"),
+      api("/api/audiences"),
+    ]);
+    setNotices(noticeList);
+    setAudiences(audienceList);
+  }, []);
+
+  const loadAdminData = useCallback(async () => {
+    const [depts, users] = await Promise.all([
+      api("/api/admin/departments"),
+      api("/api/admin/users"),
+    ]);
+    setAdminDepartments(depts);
+    setAdminUsers(users);
+  }, []);
+
+  const applySession = useCallback(
+    async (sessionData) => {
+      setCsrfToken(sessionData?.csrfToken || "");
+      setUser(sessionData?.user || null);
+      if (sessionData?.user) {
+        await loadWorkspaceData(sessionData.user);
+      } else {
+        setNotices([]);
+        setAudiences([]);
+        setAdminDepartments([]);
+        setAdminUsers([]);
+      }
+    },
+    [loadWorkspaceData],
+  );
+
+  useEffect(() => {
+    let active = true;
+    async function init() {
+      try {
+        const [cfg, depts] = await Promise.all([
+          api("/api/config"),
+          api("/api/departments/public"),
+        ]);
+        if (active) {
+          setGoogleOAuth(!!cfg.googleOAuth);
+          setPublicDepartments(depts);
+        }
+
+        const hash = window.location.hash || "";
+        if (hash.startsWith("#auth_error=")) {
+          const msg = decodeURIComponent(hash.slice("#auth_error=".length));
+          history.replaceState(null, "", window.location.pathname);
+          if (active) setAuthMessage(msg);
+          return;
+        }
+        if (hash.startsWith("#linked=")) {
+          history.replaceState(null, "", window.location.pathname);
+          if (active) setToast("Google account linked and verified.");
+        }
+        if (hash.startsWith("#verify=")) {
+          const token = decodeURIComponent(hash.slice("#verify=".length));
+          history.replaceState(null, "", window.location.pathname);
+          const sessionData = await api("/api/auth/student/verify", {
+            method: "POST",
+            body: { token },
+          });
+          if (active) await applySession(sessionData);
+          return;
+        }
+        if (hash.startsWith("#reset=")) {
+          const token = decodeURIComponent(hash.slice("#reset=".length));
+          history.replaceState(null, "", window.location.pathname);
+          if (active) {
+            setResetToken(token);
+            setAuthPanel("reset");
+          }
+          return;
+        }
+        try {
+          const sessionData = await api("/api/session");
+          if (active) await applySession(sessionData);
+        } catch {
+          if (active) setUser(null);
+        }
+      } catch (err) {
+        if (active) setAuthMessage(err.message);
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+    init();
+    return () => {
+      active = false;
     };
-  };
+  }, [applySession]);
 
-  const hydratedUsers = users.map(hydrateUser);
-  const hydratedDepartments = departments.map((d) => ({
-    ...d,
-    headName: users.find((u) => u.id === d.headUserId)?.name || null,
-  }));
-  const user = hydrateUser(users.find((u) => u.id === currentUserId));
-
-  const restricted = user && user.status !== "APPROVED";
+  const restricted =
+    user && (user.status !== "APPROVED" || user.mustChangePassword);
   const canWrite =
     !!user &&
     !restricted &&
     (user.role === "ADMIN" ||
       (user.role === "TEACHER" && user.departments.length > 0));
 
-  const canManageNotice = (notice) => {
-    if (!user) return false;
-    if (user.role === "ADMIN") return true;
-    if (user.role === "TEACHER") {
-      return (
-        notice.authorId === user.id ||
-        user.headDepartmentIds.includes(notice.department)
-      );
-    }
-    return false;
-  };
-
-  const visibleNotices = !user
-    ? []
-    : notices
-        .filter((n) => {
-          if (user.role === "ADMIN") return true;
-          if (n.status !== "PUBLISHED" && n.authorId !== user.id) return false;
-          return (
-            n.department === "ALL" ||
-            user.departmentIds.includes(n.department)
-          );
-        })
-        .map((n) => ({ ...n, canManage: canManageNotice(n) }));
-
-  const selected = visibleNotices.find((n) => n.id === selectedId) || null;
-
-  const audiences = !user
-    ? []
-    : user.role === "ADMIN"
-      ? [
-          {
-            id: "ALL",
-            departmentId: "ALL",
-            label: "Campus-wide (All departments)",
-          },
-          ...departments
-            .filter((d) => d.active)
-            .map((d) => ({
-              id: d.id,
-              departmentId: d.id,
-              label: `${d.name} (${d.code})`,
-            })),
-        ]
-      : user.departments
-          .filter((d) => d.active)
-          .map((d) => ({
-            id: d.id,
-            departmentId: d.id,
-            label: `${d.name} (${d.code})`,
-          }));
+  const selected = notices.find((n) => n.id === selectedId) || null;
 
   const closeDetails = () => {
     setSelectedId(null);
@@ -195,8 +172,16 @@ export default function App() {
     setDeleteOpen(false);
   };
 
-  const signOut = () => {
-    setCurrentUserId(null);
+  const signOut = async () => {
+    try {
+      await api("/api/auth/logout", { method: "POST" });
+    } catch {}
+    setCsrfToken("");
+    setUser(null);
+    setNotices([]);
+    setAudiences([]);
+    setAdminDepartments([]);
+    setAdminUsers([]);
     setAccountOpen(false);
     setManageOpen(false);
     setComposer(null);
@@ -206,12 +191,21 @@ export default function App() {
     setAuthMessage("");
   };
 
-  const openNotice = (id) => {
+  const openNotice = async (id) => {
     setSelectedId(id);
     setView("board");
-    setNotices((prev) =>
-      prev.map((n) => (n.id === id ? { ...n, isRead: true } : n)),
-    );
+    const target = notices.find((n) => n.id === id);
+    if (target && target.status === "PUBLISHED" && !target.isRead) {
+      setNotices((prev) =>
+        prev.map((n) => (n.id === id ? { ...n, isRead: true } : n)),
+      );
+      try {
+        await api(`/api/notices/${encodeURIComponent(id)}/read`, {
+          method: "POST",
+          body: {},
+        });
+      } catch {}
+    }
   };
 
   const createNotice = () => {
@@ -223,70 +217,75 @@ export default function App() {
     setComposer({ notice: null });
   };
 
-  const saveNotice = (draft) => {
+  const saveNotice = async (draft) => {
+    const formData = new FormData();
+    formData.set("title", draft.title);
+    formData.set("content", draft.content || "");
+    formData.set("category", draft.category);
+    formData.set(
+      "departmentId",
+      draft.departmentId === "ALL" ? "" : draft.departmentId,
+    );
+    formData.set("status", draft.status);
+    if (draft.removeAttachment) {
+      formData.set("removeAttachment", "true");
+    }
+    if (draft.file) {
+      formData.set("file", draft.file);
+    }
+
     if (composer?.notice) {
-      const targetId = composer.notice.id;
+      formData.set("version", String(composer.notice.version));
+      const updated = await api(
+        `/api/notices/${encodeURIComponent(composer.notice.id)}`,
+        {
+          method: "PUT",
+          formData,
+        },
+      );
       setNotices((prev) =>
-        prev.map((n) => {
-          if (n.id !== targetId) return n;
-          const nextFile = draft.removeAttachment
-            ? null
-            : draft.file
-              ? {
-                  name: draft.file.name,
-                  size: draft.file.size || 102400,
-                  pages: [],
-                }
-              : n.file;
-          return {
-            ...n,
-            title: draft.title,
-            content: draft.content,
-            category: draft.category,
-            status: draft.status,
-            publishedAt:
-              draft.status === "PUBLISHED"
-                ? n.publishedAt || Date.now()
-                : n.publishedAt,
-            file: nextFile,
-          };
-        }),
+        prev.map((n) => (n.id === updated.id ? updated : n)),
       );
     } else {
-      const newNotice = {
-        id: `notice-${Date.now()}`,
-        title: draft.title,
-        content: draft.content,
-        category: draft.category,
-        department: draft.departmentId,
-        audience: draft.departmentId === "ALL" ? "Campus-wide" : "Department",
-        author: user.name,
-        authorId: user.id,
-        status: draft.status,
-        created: Date.now(),
-        publishedAt: draft.status === "PUBLISHED" ? Date.now() : null,
-        isRead: true,
-        keywords: [],
-        file: draft.file
-          ? {
-              name: draft.file.name,
-              size: draft.file.size || 102400,
-              pages: [],
-            }
-          : null,
-      };
-      setNotices((prev) => [newNotice, ...prev]);
+      const created = await api("/api/notices", {
+        method: "POST",
+        formData,
+      });
+      setNotices((prev) => [created, ...prev]);
     }
     setComposer(null);
     setToast("Notice saved.");
   };
 
-  const deleteNotice = () => {
+  const deleteNotice = async () => {
     if (!selected) return;
+    await api(`/api/notices/${encodeURIComponent(selected.id)}`, {
+      method: "DELETE",
+      body: { version: selected.version },
+    });
     setNotices((prev) => prev.filter((n) => n.id !== selected.id));
     closeDetails();
     setToast("Notice deleted.");
   };
+
+  const openManage = async () => {
+    await loadAdminData();
+    setManageOpen(true);
+  };
+
+  if (loading) {
+    return (
+      <>
+        <AppStyles />
+        <main className="auth-page">
+          <div className="auth-card">
+            <p className="eyebrow">NOTICENEST</p>
+            <h1>Loading workspace…</h1>
+          </div>
+        </main>
+      </>
+    );
+  }
 
   return (
     <>
@@ -296,82 +295,68 @@ export default function App() {
       </a>
       {!user ? (
         <Auth
-          departments={departments.filter((d) => d.active)}
+          key={authPanel}
+          departments={publicDepartments}
+          googleOAuth={googleOAuth}
           message={authMessage}
           initialPanel={authPanel}
+          resetToken={resetToken}
           onMessage={setAuthMessage}
-          onQuickPreview={(role) => {
-            const target = users.find((u) => u.role === role);
-            if (target) setCurrentUserId(target.id);
-          }}
-          onStudentSignIn={({ identifier, name, departmentId }) => {
-            const existing = users.find(
-              (u) =>
-                u.role === "STUDENT" &&
-                (u.studentId === identifier ||
-                  u.email.toLowerCase() === identifier.toLowerCase()),
-            );
-            if (existing) {
-              setCurrentUserId(existing.id);
+          onStudentSignIn={async ({ identifier, name, departmentId }) => {
+            const payload = { identifier };
+            if (name) payload.name = name;
+            if (departmentId) payload.departmentId = departmentId;
+            const res = await api("/api/auth/student", {
+              method: "POST",
+              body: payload,
+            });
+            if (res.message && !res.user) {
+              setAuthMessage(res.message);
               return;
             }
-            const id = `user-student-${Date.now()}`;
-            setUsers((prev) => [
-              ...prev,
-              {
-                id,
-                name: name || `Student (${identifier})`,
-                email: identifier.includes("@")
-                  ? identifier
-                  : `${identifier}@nwu.ac.bd`,
-                studentId: identifier.includes("@")
-                  ? identifier.split("@")[0]
-                  : identifier,
-                role: "STUDENT",
-                status: "APPROVED",
-                departmentIds: [departmentId || departments[0]?.id].filter(
-                  Boolean,
-                ),
-                requestedDepartmentIds: [],
-              },
-            ]);
-            setCurrentUserId(id);
+            await applySession(res);
           }}
-          onStaffSignIn={({ email }) => {
-            const lower = email.trim().toLowerCase();
-            const match =
-              users.find(
-                (u) => u.role !== "STUDENT" && u.email.toLowerCase() === lower,
-              ) ||
-              (lower.includes("admin")
-                ? users.find((u) => u.role === "ADMIN")
-                : users.find(
-                    (u) => u.role === "TEACHER" && u.status === "APPROVED",
-                  ));
-            setCurrentUserId(match.id);
+          onStaffSignIn={async ({ email, password }) => {
+            const res = await api("/api/auth/login", {
+              method: "POST",
+              body: { email, password },
+            });
+            await applySession(res);
           }}
-          onTeacherRegister={({
+          onTeacherRegister={async ({
             name,
             email,
-            departmentId,
+            password,
+            requestedDepartmentIds,
             institutionalInfo,
           }) => {
-            const id = `user-teacher-${Date.now()}`;
-            setUsers((prev) => [
-              ...prev,
-              {
-                id,
+            const res = await api("/api/auth/register", {
+              method: "POST",
+              body: {
                 name,
                 email,
-                teacherId: `TCH-2026-${String(prev.length + 1).padStart(3, "0")}`,
-                role: "TEACHER",
-                status: "PENDING",
-                departmentIds: [],
-                requestedDepartmentIds: departmentId ? [departmentId] : [],
+                password,
+                requestedDepartmentIds,
                 institutionalInfo,
               },
-            ]);
-            setCurrentUserId(id);
+            });
+            await applySession(res);
+          }}
+          onResetRequest={async (email) => {
+            const res = await api("/api/auth/reset/request", {
+              method: "POST",
+              body: { email },
+            });
+            setAuthMessage(res.message);
+          }}
+          onResetComplete={async ({ token, password }) => {
+            const res = await api("/api/auth/reset/complete", {
+              method: "POST",
+              body: { token, password },
+            });
+            setResetToken("");
+            setAuthPanel("staff");
+            setAuthMessage(res.message);
           }}
         />
       ) : restricted ? (
@@ -384,12 +369,12 @@ export default function App() {
       ) : (
         <Workspace
           user={user}
-          notices={visibleNotices}
+          notices={notices}
           view={view}
           onView={setView}
           onOpen={openNotice}
           onCreate={createNotice}
-          onManage={() => setManageOpen(true)}
+          onManage={openManage}
           onAccount={() => setAccountOpen(true)}
           onSignOut={signOut}
           canWrite={canWrite}
@@ -397,92 +382,89 @@ export default function App() {
           onTheme={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
         />
       )}
+
       {user && accountOpen && (
         <Account
           user={user}
+          googleOAuth={googleOAuth}
           onClose={() => setAccountOpen(false)}
-          onSaveName={(name) => {
-            setUsers((prev) =>
-              prev.map((u) =>
-                u.id === user.id ? { ...u, name: name.trim() } : u,
-              ),
-            );
+          onSaveName={async (name) => {
+            await api("/api/account/profile", {
+              method: "PATCH",
+              body: { name },
+            });
+            const sessionData = await api("/api/session");
+            await applySession(sessionData);
             setAccountOpen(false);
             setToast("Profile updated.");
           }}
-          onChangePassword={() => {
-            signOut();
+          onChangePassword={async ({ currentPassword, newPassword }) => {
+            const res = await api("/api/account/password", {
+              method: "POST",
+              body: { currentPassword, newPassword },
+            });
+            setCsrfToken("");
+            setUser(null);
+            setAccountOpen(false);
             setAuthPanel("staff");
-            setAuthMessage("Password changed. Sign in with your new password.");
+            setAuthMessage(res.message);
           }}
         />
       )}
+
       {user && !restricted && manageOpen && user.role === "ADMIN" && (
         <Administration
-          departments={hydratedDepartments}
-          users={hydratedUsers}
+          departments={adminDepartments}
+          users={adminUsers}
           onClose={() => setManageOpen(false)}
-          onCreateDepartment={({ code, name }) => {
-            const cleanCode = code.trim().toUpperCase();
-            if (
-              departments.some((d) => d.code.toUpperCase() === cleanCode)
-            ) {
-              throw new Error("A department with that code already exists.");
-            }
-            setDepartments((prev) => [
-              ...prev,
-              {
-                id: `dept-${cleanCode.toLowerCase()}-${Date.now()}`,
-                code: cleanCode,
-                name: name.trim(),
-                active: true,
-                headUserId: null,
-              },
-            ]);
+          onCreateDepartment={async ({ code, name }) => {
+            await api("/api/admin/departments", {
+              method: "POST",
+              body: { code, name },
+            });
+            await loadAdminData();
+            setPublicDepartments(await api("/api/departments/public"));
             setToast("Department created.");
           }}
-          onUpdateDepartment={(id, { name, active }) => {
-            setDepartments((prev) =>
-              prev.map((d) =>
-                d.id === id ? { ...d, name: name.trim(), active } : d,
-              ),
-            );
+          onUpdateDepartment={async (id, { name, active }) => {
+            await api(`/api/admin/departments/${encodeURIComponent(id)}`, {
+              method: "PATCH",
+              body: { name, active },
+            });
+            await loadAdminData();
+            setPublicDepartments(await api("/api/departments/public"));
             setToast("Changes saved.");
           }}
-          onAssignHead={(id, teacherUserId) => {
-            setDepartments((prev) =>
-              prev.map((d) =>
-                d.id === id ? { ...d, headUserId: teacherUserId || null } : d,
-              ),
-            );
+          onAssignHead={async (id, teacherUserId) => {
+            await api(`/api/admin/departments/${encodeURIComponent(id)}/head`, {
+              method: "PUT",
+              body: { teacherUserId: teacherUserId || null },
+            });
+            await loadAdminData();
             setToast("Changes saved.");
           }}
-          onUpdateUserStatus={(id, { status, reason }) => {
-            setUsers((prev) =>
-              prev.map((u) => {
-                if (u.id !== id) return u;
-                const nextDepts =
-                  status === "APPROVED" && u.departmentIds.length === 0
-                    ? u.requestedDepartmentIds || []
-                    : u.departmentIds;
-                return {
-                  ...u,
-                  status,
-                  decisionReason: reason || "",
-                  departmentIds: nextDepts,
-                };
-              }),
-            );
+          onUpdateUserStatus={async (id, { status, reason }) => {
+            await api(`/api/admin/users/${encodeURIComponent(id)}/status`, {
+              method: "PATCH",
+              body: { status, reason },
+            });
+            await loadAdminData();
             setToast("Changes saved.");
           }}
-          onUpdateTeacherDepartments={(id, departmentIds) => {
-            setUsers((prev) =>
-              prev.map((u) => (u.id === id ? { ...u, departmentIds } : u)),
+          onUpdateTeacherDepartments={async (id, departmentIds) => {
+            await api(
+              `/api/admin/teachers/${encodeURIComponent(id)}/departments`,
+              {
+                method: "PUT",
+                body: { departmentIds },
+              },
             );
+            await loadAdminData();
             setToast("Changes saved.");
           }}
         />
       )}
+
       {user && canWrite && composer && (
         <Composer
           key={composer.notice?.id || "new"}
@@ -492,6 +474,7 @@ export default function App() {
           onSave={saveNotice}
         />
       )}
+
       {user && !restricted && selected && (
         <NoticeDetails
           key={selected.id}
@@ -507,18 +490,21 @@ export default function App() {
           onMessage={setToast}
         />
       )}
+
       {user && !restricted && selected && documentOpen && (
         <DocumentPreview
           notice={selected}
           onClose={() => setDocumentOpen(false)}
         />
       )}
+
       {user && !restricted && selected && deleteOpen && (
         <DeleteNotice
           onClose={() => setDeleteOpen(false)}
           onConfirm={deleteNotice}
         />
       )}
+
       <div id="toast" role="status" aria-live="polite" hidden={!toast}>
         {toast}
       </div>
