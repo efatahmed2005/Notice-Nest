@@ -1,14 +1,18 @@
 import { useState } from "react";
 import { BrandMark, Form, PasswordField } from "./ui.jsx";
 
+// Authentication screen: Student sign-in, Teacher/Admin sign-in, Teacher registration, and quick role preview
 export default function Auth({
   departments,
+  googleOAuth = false,
   message,
   initialPanel = "student",
-  onQuickPreview,
+  resetToken = "",
   onStudentSignIn,
   onStaffSignIn,
   onTeacherRegister,
+  onResetRequest,
+  onResetComplete,
   onMessage,
 }) {
   const [panel, setPanel] = useState(initialPanel);
@@ -60,35 +64,37 @@ export default function Auth({
           data-auth-panel="student"
           hidden={panel !== "student"}
           submitText="Continue"
-          onSubmit={(data) => {
+          onSubmit={(data) =>
             onStudentSignIn({
               identifier: data.get("studentIdentifier").trim(),
               name: data.get("studentName").trim(),
               departmentId: data.get("studentDepartment"),
-            });
-          }}
+            })
+          }
         >
           <h2>Student sign in</h2>
           <p id="studentLoginHelp" className="form-intro">
-            Use either your student ID or university email to view your
+            Enter your 11-digit student ID to sign in and view your
             departmental notices.
           </p>
           <label>
-            Student ID or university email
+            Student ID
             <input
               id="studentIdentifier"
               name="studentIdentifier"
+              inputMode="numeric"
               autoComplete="username"
-              maxLength={254}
+              pattern="\d{11}"
+              maxLength={11}
               required
-              placeholder="20242024010 or 20242024010@nwu.ac.bd"
+              placeholder="20242024010"
             />
           </label>
           <details id="studentRegistration">
-            <summary>First time here? Join as a student</summary>
+            <summary>First time here? Register with ID, name &amp; department</summary>
             <p>
               Enter your name and department once. For later sign-ins, use only
-              your ID or email.
+              your 11-digit student ID.
             </p>
             <label>
               Full name
@@ -112,12 +118,12 @@ export default function Auth({
           data-auth-panel="staff"
           hidden={panel !== "staff"}
           submitText="Sign in"
-          onSubmit={(data) => {
+          onSubmit={(data) =>
             onStaffSignIn({
               email: data.get("staffEmail"),
               password: data.get("staffPassword"),
-            });
-          }}
+            })
+          }
         >
           <h2>Teacher / Admin sign in</h2>
           <p className="form-intro">
@@ -142,20 +148,41 @@ export default function Auth({
           >
             Forgot password?
           </button>
+          <div style={{ marginTop: "12px" }}>
+            <a
+              href="/api/auth/google/start?mode=login"
+              className="button secondary"
+              id="googleSignInButton"
+              style={{ width: "100%", textAlign: "center", display: "block" }}
+              onClick={(e) => {
+                if (!googleOAuth) {
+                  e.preventDefault();
+                  onMessage(
+                    "Google Sign-In requires GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in .env. You can sign in manually with your email and password above.",
+                  );
+                }
+              }}
+            >
+              Continue with Google (Teacher / Admin)
+            </a>
+          </div>
         </Form>
         <Form
           id="teacherRegisterForm"
           data-auth-panel="register"
           hidden={panel !== "register"}
           submitText="Submit registration"
-          onSubmit={(data) => {
+          onSubmit={(data) =>
             onTeacherRegister({
               name: data.get("registerName"),
               email: data.get("registerEmail"),
-              departmentId: data.get("requestedDepartments"),
+              password: data.get("registerPassword"),
+              requestedDepartmentIds: data.get("requestedDepartments")
+                ? [data.get("requestedDepartments")]
+                : [],
               institutionalInfo: data.get("institutionalInfo"),
-            });
-          }}
+            })
+          }
         >
           <h2>Teacher registration</h2>
           <p className="form-intro">
@@ -226,11 +253,7 @@ export default function Auth({
           data-auth-panel="recover"
           hidden={panel !== "recover"}
           submitText="Request reset link"
-          onSubmit={() =>
-            onMessage(
-              "If an account exists for that email, a password reset link has been sent.",
-            )
-          }
+          onSubmit={(data) => onResetRequest(data.get("recoveryEmail"))}
         >
           <h2>Recover your account</h2>
           <label>
@@ -252,47 +275,44 @@ export default function Auth({
             Back to sign in
           </button>
         </Form>
-        {onQuickPreview && (
-          <div
-            style={{
-              marginTop: "24px",
-              paddingTop: "18px",
-              borderTop: "1px solid var(--line)",
-            }}
+        <Form
+          id="resetForm"
+          data-auth-panel="reset"
+          hidden={panel !== "reset"}
+          submitText="Update password"
+          onSubmit={(data) =>
+            onResetComplete({
+              token: resetToken,
+              password: data.get("resetPassword"),
+            })
+          }
+        >
+          <h2>Reset your password</h2>
+          <PasswordField
+            id="resetPassword"
+            label="New password"
+            minLength={15}
+            autoComplete="new-password"
+            resetKey={panel}
+          />
+          <p className="field-help">
+            Use an individual password or passphrase of 15 to 128 characters.
+          </p>
+          <button
+            type="button"
+            className="text-button"
+            data-auth-tab="staff"
+            onClick={() => changePanel("staff")}
           >
-            <p className="field-help" style={{ marginBottom: "10px" }}>
-              Frontend UI navigation (open workspace directly):
-            </p>
-            <div className="action-row">
-              <button
-                type="button"
-                className="button secondary"
-                onClick={() => onQuickPreview("STUDENT")}
-              >
-                Student view
-              </button>
-              <button
-                type="button"
-                className="button secondary"
-                onClick={() => onQuickPreview("TEACHER")}
-              >
-                Teacher view
-              </button>
-              <button
-                type="button"
-                className="button secondary"
-                onClick={() => onQuickPreview("ADMIN")}
-              >
-                Admin view
-              </button>
-            </div>
-          </div>
-        )}
+            Back to sign in
+          </button>
+        </Form>
       </div>
     </section>
   );
 }
 
+// Shown when a teacher registration is pending approval or suspended
 export function AccountState({ user, onAccount, onSignOut, message }) {
   return (
     <section id="accountState" className="auth-page">
