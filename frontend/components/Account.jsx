@@ -1,7 +1,9 @@
 import { Form, Modal, CloseButton, PasswordField } from "./ui.jsx";
 
+// User account modal: displays role/department info, profile name update, and password change form
 export default function Account({
   user,
+  googleOAuth = false,
   onClose,
   onSaveName,
   onChangePassword,
@@ -13,13 +15,24 @@ export default function Account({
         <CloseButton label="Close account" onClick={onClose} />
       </div>
       <p id="accountDetails" className="account-details">
-        {`${user.email}\n${user.teacherId || user.studentId || "Administrator"}\nStatus: ${user.status}\nDepartments: ${user.departments.map((d) => d.name).join(", ") || "None assigned"}\nDepartment head: ${
+        {`${user.email}\n${user.teacherId || user.studentId || "Administrator"}\nStatus: ${user.status}\nGoogle verification: ${user.googleVerified ? `Verified (${user.googleEmail})` : "Not linked"}\nNWU email verification: ${user.nwuVerified ? `Verified (${user.nwuEmail || user.email})` : "Not verified"}\nDepartments: ${user.departments.map((d) => d.name).join(", ") || "None assigned"}\nDepartment head: ${
           user.departments
             .filter((d) => user.headDepartmentIds.includes(d.id))
             .map((d) => d.name)
             .join(", ") || "None"
         }`}
       </p>
+      {googleOAuth && user.role !== "STUDENT" && !user.googleVerified && (
+        <div style={{ marginBottom: "16px" }}>
+          <a
+            href="/api/auth/google/start?mode=link"
+            className="button secondary"
+            id="linkGoogleAccount"
+          >
+            Link Google account
+          </a>
+        </div>
+      )}
       <Form
         id="profileForm"
         submitText="Update name"
@@ -43,7 +56,12 @@ export default function Account({
         id="passwordForm"
         hidden={user.role === "STUDENT"}
         submitText="Change password"
-        onSubmit={() => onChangePassword()}
+        onSubmit={(data) =>
+          onChangePassword({
+            currentPassword: data.get("currentPassword"),
+            newPassword: data.get("newPassword"),
+          })
+        }
       >
         <h3>Change password</h3>
         <PasswordField id="currentPassword" label="Current password" />

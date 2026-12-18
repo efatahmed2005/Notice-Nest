@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
+// Shared notice category labels and date formatter
 export const categories = {
   ALL: "All notices",
   ANNOUNCEMENT: "Announcements",
@@ -14,6 +15,7 @@ export const dateLabel = (time) =>
     year: "numeric",
   }).format(new Date(time));
 
+// Inline SVG brand logo for NoticeNest
 export function BrandMark({ size = 40 }) {
   return (
     <svg
@@ -66,6 +68,7 @@ export function Icon({ name = "board" }) {
   );
 }
 
+// Native <dialog> modal wrapper with Escape-to-close support
 export function Modal({ id, titleId, children, onClose, className = "" }) {
   const ref = useRef(null);
   const close = useRef(onClose);
@@ -105,6 +108,7 @@ export function CloseButton({ label, onClick }) {
   );
 }
 
+// Password input with Show/Hide visibility toggle
 export function PasswordField({
   id,
   label,
@@ -145,6 +149,7 @@ export function PasswordField({
   );
 }
 
+// Reusable form wrapper with submission state and inline error display
 export function Form({
   children,
   onSubmit,

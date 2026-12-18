@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Modal, CloseButton, categories, dateLabel } from "./ui.jsx";
 
+// Create/Edit notice modal with category, department audience, attachment, and publication status
 export function Composer({ notice, audiences, onClose, onSave }) {
   const [title, setTitle] = useState(notice?.title || ""),
     [content, setContent] = useState(notice?.content || ""),
@@ -11,13 +12,15 @@ export function Composer({ notice, audiences, onClose, onSave }) {
     [status, setStatus] = useState(notice?.status || "DRAFT"),
     [file, setFile] = useState(null),
     [remove, setRemove] = useState(false),
-    [error, setError] = useState("");
+    [error, setError] = useState(""),
+    [saving, setSaving] = useState(false);
   const titleInput = useRef(null);
 
   useEffect(() => {
     titleInput.current?.focus();
   }, []);
 
+  // Suggest a notice title from the attached filename when the title field is empty
   function handleFileChange(event) {
     const chosen = event.target.files[0] || null;
     setFile(chosen);
@@ -26,8 +29,9 @@ export function Composer({ notice, audiences, onClose, onSave }) {
     }
   }
 
-  function submit(event) {
+  async function submit(event) {
     event.preventDefault();
+    if (saving) return;
     setError("");
     const audience = audiences.find((a) => a.id === department);
     if (!audience) {
@@ -38,15 +42,22 @@ export function Composer({ notice, audiences, onClose, onSave }) {
       setError("Enter a notice title.");
       return;
     }
-    onSave({
-      title: title.trim(),
-      content: content.trim(),
-      category,
-      departmentId: audience.departmentId,
-      status,
-      removeAttachment: remove,
-      file,
-    });
+    setSaving(true);
+    try {
+      await onSave({
+        title: title.trim(),
+        content: content.trim(),
+        category,
+        departmentId: audience.departmentId,
+        status,
+        removeAttachment: remove,
+        file,
+      });
+    } catch (err) {
+      setError(err.message || "Unable to save notice.");
+    } finally {
+      setSaving(false);
+    }
   }
 
   return (
@@ -172,8 +183,13 @@ export function Composer({ notice, audiences, onClose, onSave }) {
           >
             Cancel
           </button>
-          <button type="submit" className="button primary" id="saveNotice">
-            Save notice
+          <button
+            type="submit"
+            className="button primary"
+            id="saveNotice"
+            disabled={saving}
+          >
+            {saving ? "Saving…" : "Save notice"}
           </button>
         </div>
       </form>
@@ -181,6 +197,7 @@ export function Composer({ notice, audiences, onClose, onSave }) {
   );
 }
 
+// Notice reader modal with text zoom controls, copy-to-clipboard, attachment download, and edit/delete actions
 export function NoticeDetails({
   notice,
   user,
@@ -215,6 +232,7 @@ export function NoticeDetails({
             "Department"}{" "}
         · {dateLabel(notice.created)}
       </p>
+      {/* Text zoom controls (80% to 220%) for comfortable reading */}
       <div className="notice-zoom-bar" id="noticeZoomBar" hidden={!hasContent}>
         <span className="zoom-label">Text Zoom:</span>
         <button
@@ -253,6 +271,7 @@ export function NoticeDetails({
       >
         {notice.content}
       </div>
+      {/* Attachment card with in-app preview and client-side download link */}
       <div id="attachmentArea">
         {notice.file && (
           <div className="attachment-card">
@@ -267,12 +286,14 @@ export function NoticeDetails({
                 </div>
               </div>
             </div>
-            <button className="button primary" onClick={onDocument}>
-              View Document
-            </button>
+            {notice.file.pages?.length > 0 && (
+              <button className="button primary" onClick={onDocument}>
+                View Document
+              </button>
+            )}
             <a
               className="button secondary"
-              href={`data:text/plain;charset=utf-8,${encodeURIComponent(`${notice.title}\n\n${notice.content || ""}`)}`}
+              href={`/api/notices/${encodeURIComponent(notice.id)}/attachment`}
               download={notice.file.name}
             >
               Download original
@@ -320,6 +341,7 @@ export function NoticeDetails({
   );
 }
 
+// Confirmation modal before removing a notice from the board
 export function DeleteNotice({ onClose, onConfirm }) {
   return (
     <Modal id="deleteDialog" titleId="deleteTitle" onClose={onClose}>
@@ -341,6 +363,7 @@ export function DeleteNotice({ onClose, onConfirm }) {
   );
 }
 
+// In-app document page viewer modal for notice attachments
 export function DocumentPreview({ notice, onClose }) {
   const pages = notice.file?.pages || [];
   return (

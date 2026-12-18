@@ -1,3 +1,4 @@
+// Injects all NoticeNest light/dark theme variables, layout, and modal styles inside React
 export function AppStyles() {
   return <style>{APP_CSS}</style>;
 }
