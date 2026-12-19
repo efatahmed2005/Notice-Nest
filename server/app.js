@@ -98,14 +98,15 @@ export async function createApp({
   };
 
   function limit(req, scope, max = 20, account) {
-    throttle(db, secret, scope, req.ip, max);
+    const effectiveMax = production ? max : Math.max(max, 100);
+    throttle(db, secret, scope, req.ip, effectiveMax);
     if (account)
       throttle(
         db,
         secret,
         `${scope}:account`,
         String(account).trim().toLowerCase(),
-        Math.max(5, Math.floor(max / 2)),
+        Math.max(5, Math.floor(effectiveMax / 2)),
       );
   }
   function cleanExpired() {
@@ -351,8 +352,8 @@ export async function createApp({
         5,
         1000,
       );
-    if (/^\d+@/.test(address))
-      fail(400, "Use your faculty email address for teacher registration.");
+    if (/^\d+@nwu\.ac\.bd$/.test(address))
+      fail(400, "Use your faculty or Google email address for teacher registration.");
     const requested = departmentIds(req.body.requestedDepartmentIds),
       encoded = await hashPassword(req.body.password);
     if (db.prepare("SELECT 1 FROM users WHERE email=?").get(address))

@@ -130,12 +130,13 @@ export default function Auth({
             For registered teachers and the university administrator.
           </p>
           <label>
-            University email
+            University or Google email
             <input
               id="staffEmail"
               name="staffEmail"
               type="email"
               autoComplete="username"
+              placeholder="name@nwu.ac.bd or name@gmail.com"
               required
             />
           </label>
@@ -201,12 +202,13 @@ export default function Auth({
             />
           </label>
           <label>
-            University email
+            University or Google email
             <input
               id="registerEmail"
               name="registerEmail"
               type="email"
               autoComplete="username"
+              placeholder="name@nwu.ac.bd or name@gmail.com"
               required
             />
           </label>
@@ -257,12 +259,13 @@ export default function Auth({
         >
           <h2>Recover your account</h2>
           <label>
-            University email
+            University or Google email
             <input
               id="recoveryEmail"
               name="recoveryEmail"
               type="email"
               autoComplete="email"
+              placeholder="name@nwu.ac.bd or name@gmail.com"
               required
             />
           </label>
